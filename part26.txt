@@ -13,6 +13,7 @@ const state={unlocked:false,welcomed:false,storyLiked:{},storySeen:{},storyDmSen
  following:{juhoon:true,keonho:true,martin:true,james:true},
  likedPosts:{},favPhotos:{},dmReq:'pending',jiminChoice:false,unfollowCallDone:false,wallpaper:ASSETS['wallpaper-home.jpg'],
  jealousy:0,jealousySeen:false,jealousySources:{},banmalSulk:0,keonhoPassNoti:false,
+ momHome:{replied:false,choice:false,done:null,day:null},
  hangang:{date:null,time:null,packed:{},items:false,playlist:false,done:false,notified:{}},
  etaHot:'undecided',etaCover:false,etaExtra:false,
  guestbook:[
@@ -448,7 +449,7 @@ function openChat(id){
  el.innerHTML='<div class="app-head"><button class="hbtn" id="chat-back"><span class="chev">‹</span></button><h1>'+esc(CHAT_NAMES[id])+(id==='group'?' <span style="color:#7a8a99;font-size:14px">5</span>':'')+'</h1>'
   +'<button class="hbtn" id="chat-call" aria-label="통화">📞</button><button class="hbtn" data-toast="채팅방 메뉴">☰</button></div>'
   +'<div class="scroll" id="chat-scroll"><div id="chat-msgs">'+CHATS[id].msgs.map(m=>msgHtml(m,id)).join('')+'</div></div>'
-  +(id==='juhoon'?jiminChoicesHtml():'')
+  +(id==='juhoon'?jiminChoicesHtml()+momHomeChoicesHtml():'')
   +'<div class="chat-input"><button class="plus" id="chat-plus">＋</button><input id="chat-text" placeholder="메시지 입력" autocomplete="off"><button class="send" id="chat-send" aria-label="보내기">↑</button></div>';
  show('chatroom');
  const sc=$('#chat-scroll');sc.scrollTop=sc.scrollHeight;
@@ -463,7 +464,7 @@ function openChat(id){
  const send=()=>{const v=input.value.trim();if(!v)return;input.value='';sendKakao(id,v)};
  $('#chat-send').addEventListener('click',send);
  input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});
- bindViewImgs(el);bindJiminChoices();
+ bindViewImgs(el);bindJiminChoices();bindMomHomeChoices();
 }
 function bindViewImgs(root){root.querySelectorAll('[data-viewimg]').forEach(img=>{if(img.dataset.vbound)return;img.dataset.vbound='1';img.addEventListener('click',()=>openPhotoViewer([img.dataset.viewimg],0))})}
 function appendMsg(chatId,m){
@@ -527,7 +528,13 @@ function sendKakao(chatId,text){
   const r=GROUP_RANDOM[Math.floor(Math.random()*GROUP_RANDOM.length)];
   typingThen(chatId,1200,()=>appendMsg(chatId,M(r[0],r[1],nowTime())));
  }else if(chatId==='mom'){
-  typingThen(chatId,1400,()=>appendMsg(chatId,M('mom','그래 아들, 주말에 보자 💕',nowTime())));
+  if(!state.momHome.replied&&/안\s?가|못\s?가|안 갈|바빠|다음에 갈/.test(text)){
+   typingThen(chatId,1400,()=>appendMsg(chatId,M('mom','그래… 바쁘면 어쩔 수 없지. 밥은 잘 챙겨 먹어',nowTime())));
+  }else if(!state.momHome.replied){
+   momHomeEvent();
+  }else{
+   typingThen(chatId,1400,()=>appendMsg(chatId,M('mom','그래 아들, 주말에 보자 💕',nowTime())));
+  }
  }else{
   if(chatId==='martin')raiseJealousy('martin-kakao');
   const replies={martin:state.jealousy>=2?'ㅋㅋㅋ 주훈이형 삐지겠다. 내일 작업실에서 얘기하자':'ㅋㅋㅋ 내일 작업실에서 얘기하자',james:'그래 알겠다'};
@@ -659,6 +666,7 @@ function endCall(natural){
 <script>
 /* ================= GIMMICKS: jealousy / hangang ================= */
 function seonghyeonStatusText(){
+ if(state.momHome.done==='invite')return '주말에 형이랑 우리 집 간다 🏠';
  if(state.hangang.done)return '형이랑 한강 약속 잡았다 🌙';
  if(state.jealousy>=4)return '형 달래는 중… 사랑해라고 해야겠다 🥺';
  if(state.jealousy>=2)return '형이 삐졌다… 달래는 중';
@@ -727,6 +735,74 @@ function resolveJiminChoice(kind){
   lowerJealousy(1);
   typingThen('juhoon',1100,()=>{appendMsg('juhoon',M('juhoon','…그래? 그럼 됐어',nowTime()));
    setTimeout(()=>appendMsg('juhoon',M('juhoon','그래도 답장은 짧게 해. 질투나니까',nowTime())),900)});
+ }
+}
+/* 엄마 카톡에 답장하면, 주훈이형한테 같이 가자고 할지 고르는 이야기 이벤트 (한 번만) */
+function momHomeEvent(){
+ if(state.momHome.replied)return;
+ state.momHome.replied=true;
+ typingThen('mom',1400,()=>{
+  appendMsg('mom',M('mom','그래 아들, 주말에 보자 💕',nowTime()));
+  setTimeout(()=>{
+   state.momHome.choice=true;
+   pushKakao('juhoon','주말에 뭐 해?');
+   if(curScreen==='chatroom'&&curChat==='juhoon')renderMomHomeChoices();
+   else banner('kakao','주훈이형❤️','주말에 뭐 해?',()=>{openKakao('chats');openChat('juhoon')});
+  },1900);
+ });
+}
+function momHomeChoicesHtml(){
+ if(!state.momHome.choice)return '';
+ return '<div class="choice-bar" id="momhome-choices">'
+  +'<button data-momhome-choice="invite">형, 이번 주말에 우리 집 갈래?</button>'
+  +'<button data-momhome-choice="later">아직은 아니야…</button></div>'}
+function renderMomHomeChoices(){
+ if(!(curScreen==='chatroom'&&curChat==='juhoon'))return;
+ const old=$('#momhome-choices');if(old)old.remove();
+ if(!state.momHome.choice)return;
+ const input=$('#chatroom .chat-input');if(!input)return;
+ input.insertAdjacentHTML('beforebegin',momHomeChoicesHtml());
+ bindMomHomeChoices();
+ const sc=$('#chat-scroll');if(sc)sc.scrollTop=sc.scrollHeight}
+function bindMomHomeChoices(){
+ $$('#momhome-choices [data-momhome-choice]').forEach(b=>b.addEventListener('click',()=>resolveMomHomeChoice(b.dataset.momhomeChoice)))}
+function resolveMomHomeChoice(kind){
+ if(!state.momHome.choice)return;
+ state.momHome.choice=false;state.momHome.done=kind;renderMomHomeChoices();
+ if(kind==='invite'){
+  const now=new Date();let add=(6-now.getDay()+7)%7;if(add===0)add=7;
+  const sat=new Date(now.getFullYear(),now.getMonth(),now.getDate()+add);
+  state.momHome.day=sat.getMonth()===now.getMonth()?sat.getDate():null;
+  appendMsg('juhoon',M('me','형, 이번 주말에 우리 집 갈래? 엄마가 오라고 하셨어',nowTime()));
+  typingThen('juhoon',1200,()=>{appendMsg('juhoon',M('juhoon','…너네 집?',nowTime()));
+   setTimeout(()=>appendMsg('juhoon',M('juhoon','엄마 아빠 계신 데 말하는 거지?',nowTime())),950);
+   setTimeout(()=>appendMsg('juhoon',M('me','응. 형 소개하고 싶어서',nowTime())),2050);
+   setTimeout(()=>typingThen('juhoon',1250,()=>{
+    appendMsg('juhoon',M('juhoon','…나 가도 돼? 진짜로?',nowTime()));
+    setTimeout(()=>{appendMsg('juhoon',M('juhoon','알겠어. 갈게',nowTime()));heartsRain()},1000);
+    setTimeout(()=>appendMsg('juhoon',M('juhoon','뭐 사 가야 돼? 빈손으로 가면 안 되잖아 ㅋㅋ 떨린다 진짜',nowTime())),2050);
+    setTimeout(()=>{
+     appendMsg('mom',M('me','엄마, 주말에 주훈이형도 같이 가도 돼요?',nowTime()));
+     typingThen('mom',1300,()=>{
+      appendMsg('mom',M('mom','그래? 그럼 반찬 더 해둘게 💕 형 좋아하는 거 있어?',nowTime()));
+      appendMsg('juhoon',M('sys','주말, 형이랑 우리 집 🏠'));
+      toast('메모에 주말 약속이 추가됐어요 🏠');
+      if(!(curScreen==='chatroom'&&curChat==='mom'))
+       banner('kakao','엄마','그래? 그럼 반찬 더 해둘게 💕 형 좋아하는 거 있어?',()=>{openKakao('chats');openChat('mom')});
+     });
+    },3300);
+   }),2150);
+  });
+ }else{
+  appendMsg('juhoon',M('me','주말엔 집에 다녀오려고',nowTime()));
+  typingThen('juhoon',1150,()=>{appendMsg('juhoon',M('juhoon','그래? 혼자 가?',nowTime()));
+   setTimeout(()=>appendMsg('juhoon',M('juhoon','…뭔가 숨기는 것 같은데 ㅋㅋ',nowTime())),950);
+   setTimeout(()=>appendMsg('juhoon',M('me','아니야 ㅋㅋ 다녀와서 바로 전화할게',nowTime())),2050);
+   setTimeout(()=>typingThen('juhoon',1100,()=>{
+    appendMsg('juhoon',M('juhoon','알겠어. 다음엔 나도 데려가',nowTime()));
+    setTimeout(()=>appendMsg('juhoon',M('sys','아직은 아니야. 조금만 더 있다가…')),950);
+   }),2150);
+  });
  }
 }
 function hangangStep(step){
@@ -1314,6 +1390,7 @@ function openMemo(idx){
  if(idx===undefined){
   const h=state.hangang;
   el.innerHTML='<div class="app-head"><h1>메모</h1><button class="hbtn" data-toast="새 메모는 형 생각날 때 써요">✎</button></div><div class="scroll">'
+  +(state.momHome.done==='invite'?'<button class="memo-item" data-memo="momhome"><b>주말에 형이랑 우리 집 🏠</b><p>엄마한테 형 소개하는 날… 떨린다</p></button>':'')
   +'<button class="memo-item" data-memo="hangang"><b>한강 준비 🌙</b><p>'+(h.done?'약속 잡았다! 형이랑 한강 가는 날':hangangProgress()+'/3 준비됨 · 형이랑 한강 가고 싶다')+'</p></button>'
   +'<button class="memo-item" data-memo="promise"><b>형이랑 약속 🤙</b><p>'+(state.jealousy>0?'형 삐짐 정도 '+'●'.repeat(state.jealousy)+'○'.repeat(5-state.jealousy):'반말하기로 했다')+'</p></button>'
   +MEMOS.map((m,i)=>'<button class="memo-item" data-memo="'+i+'"><b>'+esc(m.title)+'</b><p>'+esc(m.date)+' · '+esc(m.body.split('\n')[0])+'</p></button>').join('')
@@ -1324,7 +1401,7 @@ function openMemo(idx){
   el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
   return;
  }
- if(idx==='hangang'||idx==='promise'){
+ if(idx==='hangang'||idx==='promise'||idx==='momhome'){
   const h=state.hangang;
   let inner='';
   if(idx==='hangang'){
@@ -1338,6 +1415,10 @@ function openMemo(idx){
    +'<div class="step-row'+(h.playlist?' done':'')+'"><span class="mark">'+(h.playlist?'✓':'3')+'</span><div>형이 추천해 준 곡 듣기<small>Spotify에서 「형이 추천해 준 곡」 재생하기</small></div></div>'
    +(h.done?'<p style="margin-top:20px;font-size:15px;line-height:1.7">준비 완료! 형이 보내준 사진은<br>숨겨진 앨범에 넣어뒀다 🌙</p>':'')
    +'</div></div>';
+  }else if(idx==='momhome'){
+   inner='<div class="scroll"><div style="padding:6px 22px 0;font-size:22px;font-weight:800">주말에 형이랑 우리 집 🏠</div>'
+   +'<div style="padding:4px 22px;color:#aaa;font-size:12.5px">엄마한테 형 소개하는 날</div>'
+   +'<div class="memo-body">엄마가 주말에 집에 오라고 하셨다.\n그래서 형한테 같이 가자고 했다.\n\n형은 떨린다고 하면서도\n빈손으로 가면 안 된다고 했다 ㅋㅋ\n\n- 형 긴장 풀어주기 (손 꼭 잡기)\n- 엄마 반찬 자랑하기\n- 형 좋아하는 거 엄마한테 알려드리기\n\n…잘 됐으면 좋겠다 💚</div></div>';
   }else{
    inner='<div class="scroll"><div style="padding:6px 22px 0;font-size:22px;font-weight:800">형이랑 약속 🤙</div>'
    +'<div style="padding:4px 22px;color:#aaa;font-size:12.5px">잊지 않기</div>'
@@ -1379,6 +1460,10 @@ function calEventsFor(day){
   const ex=map[h.date].find(e=>e.title.indexOf('한강')>=0);
   if(ex){ex.title='형이랑 한강 약속 🌙';ex.desc=h.time+' · 돗자리랑 치킨 챙기기'}
   else map[h.date].push({title:'형이랑 한강 약속 🌙',desc:h.time+' · 돗자리랑 치킨 챙기기',color:'#ff6b9d'});
+ }
+ if(state.momHome.done==='invite'&&state.momHome.day){
+  if(!map[state.momHome.day])map[state.momHome.day]=[];
+  map[state.momHome.day].push({title:'형이랑 우리 집 🏠',desc:'엄마 반찬 · 형 긴장 중',color:'#34c759'});
  }
  return map[day]||[];
 }
