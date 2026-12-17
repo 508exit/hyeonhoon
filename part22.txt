@@ -1,0 +1,897 @@
+ KAKAO ================= */
+let kakaoTab='chats';
+function kTabs(active){
+ const unread=kakaoUnread();
+ const tabs=[['friends','👤','친구'],['chats','💬','채팅'],['more','•••','더보기']];
+ return '<div class="k-tabs">'+tabs.map(t=>'<button class="k-tab'+(active===t[0]?' on':'')+'" data-ktab="'+t[0]+'"><span class="ti">'+t[1]+'</span>'+t[2]+(t[0]==='chats'&&unread?'<span class="badge">'+unread+'</span>':'')+'</button>').join('')+'</div>';
+}
+function igAv(id){return (P[id]&&P[id].igAvatar)||(P[id]?P[id].avatar:null)}
+function avatarHtml(id,size,round){
+ const av=id==='group'?chatAvatar('group'):(P[id]?P[id].avatar:null);
+ if(av)return '<img src="'+av+'" alt="" style="width:'+size+'px;height:'+size+'px;border-radius:'+round+'px;object-fit:cover;flex:none">';
+ return '<span class="noimg" style="width:'+size+'px;height:'+size+'px;border-radius:'+round+'px">👤</span>';
+}
+function openKakao(tab){
+ kakaoTab=tab||kakaoTab;const el=$('#kakao');let body='';
+ if(kakaoTab==='friends'){
+  body='<div class="app-head"><h1>친구</h1><button class="hbtn" data-toast="검색은 나중에요">🔍</button></div><div class="scroll">'
+  +'<div class="k-myprofile"><img src="'+P.seonghyeon.avatar+'" alt=""><div><b>엄성현</b><p>'+esc(P.seonghyeon.status)+'</p></div></div>'
+  +'<div class="k-sec">친구 6</div>'
+  +['juhoon','keonho','martin','james','mom','classmate'].map(id=>
+    '<button class="k-friend" data-kfriend="'+id+'">'+avatarHtml(id,46,17)+'<span><span class="fn">'+esc(P[id].name)+'</span>'+(P[id].status?'<span class="fs" style="display:block">'+esc(P[id].status)+'</span>':'')+'</span></button>').join('')
+  +'</div>';
+ }else if(kakaoTab==='chats'){
+  body='<div class="app-head"><h1>채팅</h1><button class="hbtn" data-toast="새 채팅은 형한테만 해요">💬＋</button></div><div class="scroll">'
+  +CHAT_ORDER.map(id=>{const c=CHATS[id];
+    return '<button class="k-chatrow" data-kchat="'+id+'">'+avatarHtml(id,52,19)
+    +'<span class="mid"><span class="top"><span class="cn">'+esc(CHAT_NAMES[id])+'</span>'+(id==='group'?'<span class="cnt">5</span>':'')+'</span>'
+    +'<span class="pv" style="display:block">'+esc(lastPreview(id))+'</span></span>'
+    +'<span class="right"><span class="tm">'+esc(c.time)+'</span>'+(c.unread?'<br><span class="unread">'+c.unread+'</span>':'')+'</span></button>'}).join('')
+  +'</div>';
+ }else{
+  body='<div class="app-head"><h1>더보기</h1></div><div class="scroll">'
+  +'<div class="k-myprofile"><img src="'+P.seonghyeon.avatar+'" alt=""><div><b>엄성현</b><p>seonghyeon._.13</p></div></div>'
+  +[['💛','카카오페이','12,300원'],['🎁','선물하기','형 생일 D-17'],['😀','이모티콘',''],['⚙️','설정','']].map(r=>
+    '<button class="list-row" data-toast="'+r[1]+'은(는) 준비 중이에요"><span style="font-size:21px">'+r[0]+'</span><span class="grow">'+r[1]+'</span><span class="val">'+r[2]+'</span></button>').join('')
+  +'</div>';
+ }
+ el.innerHTML=body+kTabs(kakaoTab);show('kakao');
+ el.querySelectorAll('[data-ktab]').forEach(b=>b.addEventListener('click',()=>openKakao(b.dataset.ktab)));
+ el.querySelectorAll('[data-kchat]').forEach(b=>b.addEventListener('click',()=>openChat(b.dataset.kchat)));
+ el.querySelectorAll('[data-kfriend]').forEach(b=>b.addEventListener('click',()=>{
+   const id=b.dataset.kfriend;if(CHATS[id])openChat(id);else toast(P[id].short+'이랑은 아직 대화가 없어요')}));
+ el.querySelectorAll('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.toast)));
+}
+let curChat=null;
+function msgHtml(m,chatId){
+ if(m.from==='date')return '<div class="date-chip">'+esc(m.text)+'</div>';
+ if(m.from==='sys')return '<div class="sys-msg">'+esc(m.text)+'</div>';
+ const me=m.from==='me';
+ const who=!me&&chatId==='group'?'<div class="who">'+esc(P[m.from].short)+'</div>':'';
+ const av=!me?avatarHtml(m.from==='group'?'keonho':m.from,38,14):'';
+ const content=m.img?'<img src="'+m.img+'" alt="사진" data-viewimg="'+m.img+'">'+(m.text?'<div style="margin-top:6px">'+esc(m.text)+'</div>':''):esc(m.text);
+ const meta='<div class="msg-meta">'+(me&&m.unreadByThem?'<span class="read1">1</span><br>':'')+esc(m.time)+'</div>';
+ return '<div class="msg-row'+(me?' me':'')+'">'+av+'<div>'+who+'<div class="bubble">'+content+'</div></div>'+meta+'</div>';
+}
+function openChat(id){
+ curChat=id;CHATS[id].unread=0;
+ const el=$('#chatroom');
+ el.innerHTML='<div class="app-head"><button class="hbtn" id="chat-back"><span class="chev">‹</span></button><h1>'+esc(CHAT_NAMES[id])+(id==='group'?' <span style="color:#7a8a99;font-size:14px">5</span>':'')+'</h1>'
+  +'<button class="hbtn" id="chat-call" aria-label="통화">📞</button><button class="hbtn" data-toast="채팅방 메뉴">☰</button></div>'
+  +'<div class="scroll" id="chat-scroll"><div id="chat-msgs">'+CHATS[id].msgs.map(m=>msgHtml(m,id)).join('')+'</div></div>'
+  +'<div class="chat-input"><button class="plus" id="chat-plus">＋</button><input id="chat-text" placeholder="메시지 입력" autocomplete="off"><button class="send" id="chat-send" aria-label="보내기">↑</button></div>';
+ show('chatroom');
+ const sc=$('#chat-scroll');sc.scrollTop=sc.scrollHeight;
+ sc.querySelectorAll('img').forEach(im=>{if(!im.complete)im.addEventListener('load',()=>{sc.scrollTop=sc.scrollHeight})});
+ $('#chat-back').addEventListener('click',()=>openKakao('chats'));
+ $('#chat-call').addEventListener('click',()=>{
+   if(id==='juhoon')startCall({incoming:false,script:'outgoing'});
+   else toast(CHAT_NAMES[id]+'에게 거는 중… (연결이 안 돼요)')});
+ $('#chat-plus').addEventListener('click',()=>toast('사진은 형한테만 보내요 📷'));
+ el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
+ const input=$('#chat-text');
+ const send=()=>{const v=input.value.trim();if(!v)return;input.value='';sendKakao(id,v)};
+ $('#chat-send').addEventListener('click',send);
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+ bindViewImgs(el);
+}
+function bindViewImgs(root){root.querySelectorAll('[data-viewimg]').forEach(img=>img.addEventListener('click',()=>openPhotoViewer([img.dataset.viewimg],0)))}
+function appendMsg(chatId,m){
+ CHATS[chatId].msgs.push(m);CHATS[chatId].time=m.time||nowTime();
+ if(curScreen==='chatroom'&&curChat===chatId){
+  const box=$('#chat-msgs');box.insertAdjacentHTML('beforeend',msgHtml(m,chatId));
+  bindViewImgs(box);const sc=$('#chat-scroll');sc.scrollTop=sc.scrollHeight;
+ }
+}
+function pushKakao(chatId,text,img){
+ const m=M(chatId==='group'?'keonho':chatId,text,nowTime(),img);
+ if(curScreen==='chatroom'&&curChat===chatId){appendMsg(chatId,m)}
+ else{CHATS[chatId].msgs.push(m);CHATS[chatId].time=m.time;CHATS[chatId].unread++}
+}
+function typingThen(chatId,delay,fn){
+ if(curScreen==='chatroom'&&curChat===chatId){
+  const box=$('#chat-msgs');const who=chatId==='group'?'keonho':chatId;
+  box.insertAdjacentHTML('beforeend','<div class="msg-row" id="typing-row">'+avatarHtml(who,38,14)+'<div class="bubble typing"><i></i><i></i><i></i></div></div>');
+  const sc=$('#chat-scroll');sc.scrollTop=sc.scrollHeight;
+ }
+ setTimeout(()=>{const t=$('#typing-row');if(t)t.remove();fn()},delay);
+}
+const JUHOON_RANDOM=['응, 듣고 있어','그래서? 더 말해봐','ㅋㅋ 귀엽네','밥은 먹었어?','오늘 연습 힘들었지','이따 전화할게','사진 보내줘','보고 싶다 진짜로'];
+const KEONHO_RANDOM=['ㅋㅋㅋ 또 형 얘기냐','주훈이형은 너밖에 없어 걱정 마','베프야 밥이나 먹자','쿠키 사진 보낼까?','과제나 해 엄성현 ㅋㅋ'];
+const GROUP_RANDOM=[['martin','ㅋㅋㅋㅋ'],['james','연습이나 와라'],['keonho','우리 성현이 건드리지 마 ㅋㅋ'],['juhoon','성현이 삐진다 그만해']];
+function sendKakao(chatId,text){
+ appendMsg(chatId,M('me',text,nowTime()));
+ const t=text.replace(/\s/g,'');
+ if(chatId==='juhoon'){
+  if(/헤어지|헤어져|그만만나|끝내자/.test(t)){
+   typingThen(chatId,900,()=>{appendMsg(chatId,M('juhoon','뭐?',nowTime()));
+    setTimeout(()=>startCall({incoming:true,script:'breakup'}),1400)});return}
+  if(/사랑해|사랑합니다|좋아해요|좋아해/.test(t)){
+   heartsRain();
+   typingThen(chatId,1100,()=>{appendMsg(chatId,M('juhoon','나도 사랑해',nowTime()));
+    setTimeout(()=>appendMsg(chatId,M('juhoon','갑자기 왜 그래 심장 떨어지게',nowTime())),900)});return}
+  if(/마틴/.test(t)){
+   typingThen(chatId,1100,()=>{appendMsg(chatId,M('juhoon','또 마틴이 얘기야? ㅋㅋ',nowTime()));
+    setTimeout(()=>appendMsg(chatId,M('juhoon','동갑인 거 부러운 거 알아. 그래도 내 옆자리는 너야',nowTime())),1000)});return}
+  if(/건호/.test(t)){
+   typingThen(chatId,1100,()=>appendMsg(chatId,M('juhoon','건호랑은 맨날 붙어 다니면서 ㅋㅋ 둘이 진짜 친해',nowTime())));return}
+  if(/보고싶/.test(t)){typingThen(chatId,1000,()=>appendMsg(chatId,M('juhoon','나도. 이따 영상통화 할까?',nowTime())));return}
+  if(/뭐해|뭐하/.test(t)){typingThen(chatId,1000,()=>appendMsg(chatId,M('juhoon','너 생각 중. 너는?',nowTime())));return}
+  if(/밥|먹었|배고/.test(t)){typingThen(chatId,1000,()=>appendMsg(chatId,M('juhoon','아직. 같이 먹을래? 내가 살게',nowTime())));return}
+  if(/잘자|굿나잇/.test(t)){typingThen(chatId,1000,()=>appendMsg(chatId,M('juhoon','잘 자. 꿈에 나와',nowTime())));return}
+  if(/미안|죄송/.test(t)){typingThen(chatId,1000,()=>appendMsg(chatId,M('juhoon','됐어. 대신 이따 전화 받아',nowTime())));return}
+  if(/질투/.test(t)){typingThen(chatId,1000,()=>appendMsg(chatId,M('juhoon','질투 안 해도 돼. 내 옆자리는 너야',nowTime())));return}
+  if(/사진/.test(t)){typingThen(chatId,1200,()=>{appendMsg(chatId,M('juhoon','',nowTime(),ASSETS['juhoon-3.jpg']));
+   setTimeout(()=>appendMsg(chatId,M('juhoon','너만 봐',nowTime())),700)});return}
+  typingThen(chatId,1200,()=>appendMsg(chatId,M('juhoon',JUHOON_RANDOM[Math.floor(Math.random()*JUHOON_RANDOM.length)],nowTime())));
+ }else if(chatId==='keonho'){
+  typingThen(chatId,1100,()=>appendMsg(chatId,M('keonho',KEONHO_RANDOM[Math.floor(Math.random()*KEONHO_RANDOM.length)],nowTime())));
+ }else if(chatId==='group'){
+  const r=GROUP_RANDOM[Math.floor(Math.random()*GROUP_RANDOM.length)];
+  typingThen(chatId,1200,()=>appendMsg(chatId,M(r[0],r[1],nowTime())));
+ }else if(chatId==='mom'){
+  typingThen(chatId,1400,()=>appendMsg(chatId,M('mom','그래 아들, 주말에 보자 💕',nowTime())));
+ }else{
+  const replies={martin:'ㅋㅋㅋ 내일 작업실에서 얘기하자',james:'그래 알겠다'};
+  typingThen(chatId,1200,()=>appendMsg(chatId,M(chatId,replies[chatId]||'응',nowTime())));
+ }
+}
+function heartsRain(){
+ const phone=$('#phone');
+ for(let i=0;i<16;i++){const h=document.createElement('div');h.textContent=['💚','💖','❤️'][i%3];
+  h.style.cssText='position:absolute;z-index:96;pointer-events:none;font-size:'+(20+Math.random()*18)+'px;left:'+(8+Math.random()*84)+'%;bottom:120px;animation:heartpop '+(1.1+Math.random()*.7)+'s ease forwards';
+  phone.appendChild(h);setTimeout(()=>h.remove(),2000)}
+}
+/* ================= CALL ================= */
+const CALL_SCRIPTS={
+ outgoing:{title:'주훈이형❤️',sub:'연결 중…',lines:[
+  ['juhoon','여보세요? 성현아'],['juhoon','갑자기 전화했네. 무슨 일 있어?'],
+  ['me','그냥… 형 목소리 듣고 싶어서'],['juhoon','…ㅋㅋ'],
+  ['juhoon','나도 듣고 싶었어'],['juhoon','오늘 연습 끝나고 한강 갈까?'],
+  ['me','좋아! 치킨 사갈게'],['juhoon','그래. 이따 봐. 사랑해 💚']]},
+ unfollow:{title:'주훈이형❤️',sub:'휴대전화',lines:[
+  ['juhoon','야 엄성현'],['juhoon','인스타 팔로우 왜 끊었어?'],
+  ['me','형… 그게 실수야'],['juhoon','실수면 다시 눌러. 지금'],
+  ['juhoon','너 나 질투 나게 하려고 그러지'],['me','아니야 진짜로 ㅠㅠ'],
+  ['juhoon','됐어. 다시 팔로우하면 용서해줄게'],['juhoon','사랑해. 끊지 마 💚']]},
+ breakup:{title:'주훈이형❤️',sub:'휴대전화',lines:[
+  ['juhoon','성현아, 방금 그 말 뭐야'],['juhoon','헤어지자고? 진심이야?'],
+  ['me','형…'],['juhoon','장난이면 장난이라고 해. 지금'],
+  ['me','장난이야… 미안해'],['juhoon','하… 심장 떨어지는 줄 알았잖아'],
+  ['juhoon','그런 장난 하지 마. 나 진짜 너 좋아해'],['juhoon','이따 만나서 얘기해. 사랑해 💚']]},
+ jealous:{title:'주훈이형❤️',sub:'휴대전화',lines:[
+  ['juhoon','성현아'],['juhoon','마틴이랑 동갑인 게 그렇게 부러워?'],
+  ['me','형… 마틴이형은 존경하는데, 형이랑 반말로 장난치는 게 부러웠어'],
+  ['juhoon','ㅋㅋ 솔직하네'],['juhoon','너는 나한테 형이라고 부르는 게 제일 귀여워'],
+  ['juhoon','내 옆자리는 너야. 알지?'],['me','응 형!'],
+  ['juhoon','그래. 주말에 한강 가자. 사랑해 💚']]}
+};
+let callState=null,callTimerInt=null;
+function startCall(opts){
+ const script=CALL_SCRIPTS[opts.script];
+ callState={script:opts.script,lineIdx:-1,connected:false,seconds:0,ft:false,incoming:opts.incoming,finished:false};
+ const ov=$('#call-overlay');ov.className='on';
+ ov.innerHTML='<div class="call-bg" style="background-image:url('+ASSETS['juhoon-4.jpg']+')"></div>'
+  +'<div id="ft-view"><video class="ft-main" id="ft-video" playsinline muted preload="none" poster="'+ASSETS['juhoon-4.jpg']+'"></video><img id="ft-pip" src="'+P.seonghyeon.avatar+'" alt=""></div>'
+  +'<div class="call-inner"><img class="call-av" src="'+P.juhoon.avatar+'" alt="">'
+  +'<div class="call-name">'+esc(script.title)+'</div><div class="call-sub" id="call-sub">'+esc(opts.incoming?'휴대전화':'연결 중…')+'</div>'
+  +'<div id="call-line" style="display:none"></div>'
+  +(opts.incoming
+    ?'<div class="call-btns"><button class="call-btn decline" id="call-decline" aria-label="거절">'+svgPhone+'</button><button class="call-btn accept" id="call-accept" aria-label="받기">'+svgPhone+'</button></div>'
+    :'<div class="call-grid" id="call-grid"></div>')
+  +'</div>';
+ if(opts.incoming){
+  $('#call-accept').addEventListener('click',connectCall);
+  $('#call-decline').addEventListener('click',()=>{
+   endCallUI();
+   setTimeout(()=>{pushKakao('juhoon','왜 안 받아? 무슨 일 있어?');
+    if(!(curScreen==='chatroom'&&curChat==='juhoon'))banner('kakao','주훈이형❤️','왜 안 받아? 무슨 일 있어?',()=>{openKakao('chats');openChat('juhoon')})},900)});
+ }else{
+  setTimeout(()=>{if(callState&&!callState.connected)connectCall()},1600);
+ }
+}
+function callGridHtml(){
+ return '<button data-cg="mute"><span class="cg-ic">🔇</span>소리 끔</button>'
+ +'<button data-cg="ft"><span class="cg-ic">📹</span>FaceTime</button>'
+ +'<button data-cg="speaker"><span class="cg-ic">🔊</span>스피커</button>'
+ +'<button data-cg="add"><span class="cg-ic">＋</span>통화 추가</button>'
+ +'<button data-cg="end"><span class="cg-ic" style="background:var(--red);transform:rotate(135deg)">'+svgPhone+'</span>종료</button>'
+ +'<button data-cg="keypad"><span class="cg-ic">⌗</span>키패드</button>';
+}
+function connectCall(){
+ if(!callState)return;callState.connected=true;
+ const btns=$('#call-overlay .call-btns');if(btns)btns.outerHTML='<div class="call-grid" id="call-grid"></div>';
+ const grid=$('#call-grid');if(grid&&!grid.innerHTML)grid.innerHTML=callGridHtml();
+ bindCallGrid();
+ const line=$('#call-line');line.style.display='block';
+ line.innerHTML='<span class="who">주훈이형</span>…';
+ line.addEventListener('click',nextCallLine);
+ callTimerInt=setInterval(()=>{if(!callState)return;callState.seconds++;
+  const m=String(Math.floor(callState.seconds/60)).padStart(2,'0'),s=String(callState.seconds%60).padStart(2,'0');
+  const sub=$('#call-sub');if(sub)sub.textContent=m+':'+s},1000);
+ setTimeout(nextCallLine,700);
+}
+function nextCallLine(){
+ if(!callState||!callState.connected)return;
+ const lines=CALL_SCRIPTS[callState.script].lines;
+ callState.lineIdx++;
+ const line=$('#call-line');if(!line)return;
+ if(callState.lineIdx>=lines.length){callState.finished=true;
+  line.innerHTML='<span class="who">통화 종료</span>형이 먼저 끊었어요 💚';
+  setTimeout(()=>endCall(true),1500);return}
+ const l=lines[callState.lineIdx];
+ line.innerHTML='<span class="who">'+(l[0]==='me'?'성현 (나)':'주훈이형')+'</span>'+esc(l[1]);
+ if(callState.lineIdx===lines.length-1)callState.finished=true;
+}
+function bindCallGrid(){
+ $$('#call-grid [data-cg]').forEach(b=>b.addEventListener('click',e=>{
+  e.stopPropagation();const k=b.dataset.cg;
+  if(k==='end')endCall(false);
+  else if(k==='ft')toggleFaceTime(b);
+  else if(k==='mute'||k==='speaker'){b.classList.toggle('active');toast(k==='mute'?'소리를 껐어요':'스피커를 켰어요')}
+  else toast('통화 중에는 못 해요');
+ }));
+}
+const FT_VIDEOS=[ASSETS['juhoon-ft1.mp4'],ASSETS['juhoon-ft2.mp4']];
+let ftIdx=0;
+function toggleFaceTime(btn){
+ if(!callState)return;callState.ft=!callState.ft;
+ const ov=$('#call-overlay'),ft=$('#ft-view'),vid=$('#ft-video');
+ ov.classList.toggle('ft',callState.ft);ft.classList.toggle('on',callState.ft);
+ btn.classList.toggle('active',callState.ft);
+ if(callState.ft&&vid){
+  if(!vid.src){vid.src=FT_VIDEOS[0];ftIdx=0;
+   vid.addEventListener('ended',()=>{ftIdx=(ftIdx+1)%FT_VIDEOS.length;vid.src=FT_VIDEOS[ftIdx];vid.play().catch(()=>{})})}
+  vid.play().catch(()=>{});
+  toast('FaceTime 연결됨 📹');
+ }else if(vid){vid.pause()}
+}
+function endCallUI(){
+ clearInterval(callTimerInt);
+ const ov=$('#call-overlay');ov.className='';ov.innerHTML='';callState=null;
+}
+function endCall(natural){
+ const finished=callState&&(callState.finished||natural);
+ endCallUI();
+ if(!finished){
+  setTimeout(()=>{pushKakao('juhoon','왜 끊었어? ㅠㅠ');
+   if(!(curScreen==='chatroom'&&curChat==='juhoon'))banner('kakao','주훈이형❤️','왜 끊었어? ㅠㅠ',()=>{openKakao('chats');openChat('juhoon')})},1000);
+ }
+}
+</script>
+<script>
+/* ================= SHEET ================= */
+function openSheet(title,html){$('#sheet-title').textContent=title;$('#sheet-body').innerHTML=html;$('#sheet-wrap').classList.add('on')}
+function closeSheet(){$('#sheet-wrap').classList.remove('on')}
+$('#sheet-dim').addEventListener('click',closeSheet);
+/* ================= INSTAGRAM ================= */
+let igView='feed',igProfileUser='seonghyeon',igDmUser=null;
+const postIdx={};
+function igTabs(active){
+ const tabs=[['feed','<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3Z"/></svg>'],
+ ['search','<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>'],
+ ['reels','<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m3 8 18-3M8 3l3 5M15 2.5 18 7M10 10.5v5l4.5-2.5Z"/></svg>'],
+ ['profile','<img src="'+P.seonghyeon.avatar+'" alt="">']];
+ return '<div class="ig-tabs">'+tabs.map(t=>'<button class="ig-tab'+(active===t[0]?' sel':' dim')+'" data-igtab="'+t[0]+'">'+t[1]+'</button>').join('')+'</div>';
+}
+function storiesHtml(){
+ const order=['seonghyeon','juhoon','keonho','martin','james'];
+ return '<div class="stories">'+order.map(id=>{
+  const seen=state.storySeen[id];
+  const label=id==='seonghyeon'?'내 스토리':P[id].ig;
+  return '<button class="story'+(seen?' seen':'')+'" data-story="'+id+'"><span class="ring"><img src="'+igAv(id)+'" alt="">'+(id==='seonghyeon'?'<span class="plus">＋</span>':'')+'</span><span>'+esc(label)+'</span></button>'}).join('')+'</div>';
+}
+function postHtml(post){
+ const u=P[post.user];const idx=postIdx[post.id]||0;const liked=state.likedPosts[post.id];
+ return '<article class="post" data-post="'+post.id+'">'
+ +'<div class="post-head"><img src="'+igAv(post.user)+'" alt=""><div style="flex:1"><button class="pu" data-iguser="'+post.user+'">'+esc(u.ig)+'</button>'
+ +(post.loc?'<div class="pl">'+esc(post.loc)+'</div>':'')+'</div><button class="ig-icbtn" data-toast="게시물 메뉴">•••</button></div>'
+ +'<div class="post-img"><img src="'+post.imgs[idx]+'" alt="게시물 사진" data-postimg="'+post.id+'">'
+ +(post.imgs.length>1?'<span class="car-n">'+(idx+1)+'/'+post.imgs.length+'</span>'
+   +(idx>0?'<button class="car-btn" style="left:10px" data-car="'+post.id+':-1">‹</button>':'')
+   +(idx<post.imgs.length-1?'<button class="car-btn" style="right:10px" data-car="'+post.id+':1">›</button>':''):'')
+ +'</div>'
+ +(post.imgs.length>1?'<div class="car-dots">'+post.imgs.map((_,i)=>'<i class="'+(i===idx?'on':'')+'"></i>').join('')+'</div>':'')
+ +'<div class="post-actions"><button data-like="'+post.id+'" aria-label="좋아요">'+svgHeart(liked)+'</button>'
+ +'<button data-comments="'+post.id+'" aria-label="댓글">'+svgComment+'</button>'
+ +'<button data-share="'+post.id+'" aria-label="공유">'+svgSend+'</button><span class="sp"></span>'
+ +'<button data-save="'+post.id+'" aria-label="저장">'+svgBookmark+'</button></div>'
+ +'<div class="post-likes">좋아요 '+(post.likes+(liked?1:0)).toLocaleString()+'개</div>'
+ +'<div class="post-cap"><b>'+esc(u.ig)+'</b> '+esc(post.cap)+'</div>'
+ +'<button class="post-comments" data-comments="'+post.id+'">댓글 '+post.comments.length+'개 모두 보기</button>'
+ +'<div class="post-time">'+esc(post.time)+'</div></article>';
+}
+function openInsta(view,user){
+ igView=view||igView;if(user)igProfileUser=user;
+ const el=$('#insta');let body='';
+ if(igView==='feed'){
+  body='<div class="ig-head"><span class="ig-logo">Instagram</span>'
+  +'<button class="ig-icbtn" data-toast="새 알림이 없어요" aria-label="알림"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 21s-7.5-4.7-10-9.3C.4 8.6 2.3 5 5.7 5c2 0 3.4 1.1 4.3 2.4h4C15 6.1 16.4 5 18.4 5c3.4 0 5.3 3.6 3.6 6.7C19.5 16.3 12 21 12 21Z" transform="scale(.92) translate(1,0)"/></svg></button>'
+  +'<button class="ig-icbtn" id="ig-dm-btn" aria-label="DM">'+svgSend+(dmUnread()?'<span class="badge">'+dmUnread()+'</span>':'')+'</button></div>'
+  +'<div class="scroll">'+storiesHtml()+POSTS.map(postHtml).join('')+'<div style="padding:26px;text-align:center;color:#a8a8a8;font-size:13px">최근 게시물을 모두 확인했어요</div></div>'
+  +igTabs('feed');
+ }else if(igView==='profile'){
+  body=profileHtml(igProfileUser)+igTabs(igProfileUser==='seonghyeon'?'profile':'feed');
+ }else if(igView==='dmlist'){
+  body=dmListHtml();
+ }else if(igView==='dmchat'){
+  body=dmChatHtml(igDmUser);
+ }else if(igView==='search'){
+  body='<div class="app-head" style="padding-top:54px"><div class="search-box" style="flex:1;margin:0">🔍<input placeholder="검색" id="ig-search"></div></div>'
+  +'<div class="scroll"><div class="photo-grid">'+PHOTOS_ALL.slice(0,18).map(src=>'<button data-viewimg="'+src+'"><img src="'+src+'" alt=""></button>').join('')+'</div></div>'
+  +igTabs('search');
+ }else if(igView==='reels'){
+  body='<div class="scroll" style="background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:40px;text-align:center">'
+  +'<div style="font-size:44px">🎬</div><b style="font-size:18px">릴스는 형이랑만 봐요</b><p style="color:#bbb;font-size:14px;line-height:1.6">저장한 릴스 23개<br>전부 형한테 보내려고 저장한 거예요</p></div>'+igTabs('reels');
+ }
+ el.innerHTML=body;show('insta');
+ bindInsta(el);
+}
+function profileHtml(user){
+ const u=P[user];const posts=POSTS.filter(p=>p.user===user);
+ const isMe=user==='seonghyeon';
+ const following=state.following[user];
+ const highlights={seonghyeon:[['한강',ASSETS['seonghyeon-1.jpg']],['동아리',ASSETS['group-14.jpg']],['작업',ASSETS['sh-headphone.jpg']]],
+  juhoon:[['사진',ASSETS['juhoon-camera.jpg']],['바다',ASSETS['juhoon-suit.jpg']]],
+  keonho:[['쿠키',ASSETS['keonho-1.jpg']]],martin:[['작업실',ASSETS['martin-new5.jpg']]],james:[['일상',ASSETS['james-new3.jpg']]]}[user]||[];
+ return '<div class="ig-head"><button class="ig-icbtn" id="prof-back" style="font-size:24px">‹</button>'
+ +'<b style="flex:1;font-size:17px">'+esc(u.ig)+'</b>'
+ +'<button class="ig-icbtn" data-toast="프로필 메뉴">•••</button></div>'
+ +'<div class="scroll"><div class="prof-head">'
+ +(user==='juhoon'?'<div class="note-bubble">🎧 Lullaby 무한 반복 중</div>':'')
+ +(isMe?'<div class="note-bubble">형이랑 한강 가고 싶다 🌙</div>':'')
+ +'<div class="prof-top"><img class="pimg" src="'+igAv(user)+'" alt="">'
+ +'<div class="prof-stats"><button><b>'+posts.length+'</b><span>게시물</span></button>'
+ +'<button data-followlist="'+user+':followers"><b>'+(user==='juhoon'?'2,314':user==='seonghyeon'?'1,208':'986')+'</b><span>팔로워</span></button>'
+ +'<button data-followlist="'+user+':following"><b>'+(FOLLOWING[user]?FOLLOWING[user].length:0)+'</b><span>팔로잉</span></button></div></div>'
+ +'<div class="prof-name">'+esc(u.short)+'</div><div class="prof-bio">'+esc(u.bio)+'</div>'
+ +'<div class="prof-btns">'
+ +(isMe?'<button data-toast="프로필 편집은 나중에요">프로필 편집</button><button data-toast="공유는 형한테만 해요">프로필 공유</button>'
+   :'<button class="'+(following?'':'primary')+'" id="follow-btn">'+(following?'팔로잉':'팔로우')+'</button><button id="prof-dm">메시지</button>')
+ +'</div></div>'
+ +'<div class="hl-row">'+highlights.map(h=>'<button class="hl" data-viewimg="'+h[1]+'"><img src="'+h[1]+'" alt=""><span>'+esc(h[0])+'</span></button>').join('')+'</div>'
+ +'<div class="grid3">'+posts.map(p=>'<button data-gridpost="'+p.id+'"><img src="'+p.imgs[0]+'" alt="">'+(p.imgs.length>1?'<span class="multi">▦</span>':'')+'</button>').join('')+'</div>'
+ +(posts.length?'':'<div style="text-align:center;padding:44px;color:#a8a8a8">게시물이 없어요</div>')
+ +'<div style="height:30px"></div></div>';
+}
+function dmListHtml(){
+ const rows=['juhoon','martin','keonho'].map(id=>{
+  const d=DMS[id];const msgs=d.msgs.filter(m=>m.from!=='date');const last=msgs[msgs.length-1];
+  const pv=last.img&&!last.text?'사진을 보냈습니다':last.text;
+  return '<button class="dm-row" data-dm="'+id+'"><img src="'+igAv(id)+'" alt=""><span style="flex:1;min-width:0"><span class="dn">'+esc(P[id].ig)+'</span>'
+  +'<span class="dp'+(d.unread?' unread-txt':'')+'" style="display:block">'+esc(pv)+' · '+(id==='juhoon'?'1시간':id==='martin'?'어제':'2일 전')+'</span></span>'
+  +(d.unread?'<span class="dm-dot"></span>':'')+'</button>'}).join('');
+ return '<div class="ig-head"><button class="ig-icbtn" id="dm-back" style="font-size:24px">‹</button><b style="flex:1;font-size:17px">'+esc(P.seonghyeon.ig)+'</b>'
+ +'<button class="ig-icbtn" data-toast="새 메시지는 형한테만 보내요">✎</button></div>'
+ +'<div class="scroll"><div style="padding:8px 16px 4px;font-weight:800;font-size:16px">메시지</div>'+rows
+ +(state.dmReq==='pending'
+   ?'<button class="dm-row" id="dm-request"><span class="noimg" style="width:54px;height:54px;border-radius:50%">👤</span><span style="flex:1"><span class="dn">메시지 요청</span><span class="dp unread-txt" style="display:block">jimin._.xx님의 요청 1개</span></span><span class="dm-dot"></span></button>'
+   :'<div style="padding:14px 16px;color:#a8a8a8;font-size:13.5px">메시지 요청이 없어요</div>')
+ +'</div>';
+}
+function dmChatHtml(user){
+ const d=DMS[user];d.unread=0;
+ const msgs=d.msgs.map(m=>{
+  if(m.from==='date')return '<div class="dm-time">'+esc(m.text)+'</div>';
+  const me=m.from==='me';
+  const content=m.img?'<img src="'+m.img+'" alt="사진" data-viewimg="'+m.img+'">'+(m.text?'<div style="margin-top:6px">'+esc(m.text)+'</div>':''):esc(m.text);
+  return '<div class="dm-b '+(me?'me':'them')+'">'+content+'</div>'}).join('');
+ return '<div class="ig-head" style="border-bottom:1px solid #efefef"><button class="ig-icbtn" id="dmchat-back" style="font-size:24px">‹</button>'
+ +'<img src="'+igAv(user)+'" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover">'
+ +'<b style="flex:1;font-size:15.5px">'+esc(P[user].ig)+'</b>'
+ +'<button class="ig-icbtn" id="dm-call" aria-label="통화">📞</button></div>'
+ +'<div class="scroll" id="dm-scroll"><div class="dm-msgs" id="dm-msgs">'+msgs+'</div></div>'
+ +'<div class="chat-input"><input id="dm-text" placeholder="메시지 보내기..." autocomplete="off" style="border-radius:22px"><button class="send" id="dm-send" style="background:var(--blue);color:#fff" aria-label="보내기">↑</button></div>';
+}
+function bindInsta(el){
+ el.querySelectorAll('[data-igtab]').forEach(b=>b.addEventListener('click',()=>{
+  const t=b.dataset.igtab;
+  if(t==='profile')openInsta('profile','seonghyeon');else openInsta(t)}));
+ el.querySelectorAll('[data-story]').forEach(b=>b.addEventListener('click',()=>openStory(b.dataset.story)));
+ el.querySelectorAll('[data-iguser]').forEach(b=>b.addEventListener('click',()=>openInsta('profile',b.dataset.iguser)));
+ el.querySelectorAll('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.toast)));
+ el.querySelectorAll('[data-car]').forEach(b=>b.addEventListener('click',()=>{
+  const parts=b.dataset.car.split(':');const post=POSTS.find(p=>p.id===parts[0]);
+  postIdx[post.id]=Math.max(0,Math.min(post.imgs.length-1,(postIdx[post.id]||0)+Number(parts[1])));
+  const art=b.closest('.post');art.outerHTML=postHtml(post);bindInsta(el)}));
+ el.querySelectorAll('[data-like]').forEach(b=>b.addEventListener('click',()=>{
+  const id=b.dataset.like;state.likedPosts[id]=!state.likedPosts[id];
+  const post=POSTS.find(p=>p.id===id);const art=b.closest('.post');
+  if(art){art.outerHTML=postHtml(post);bindInsta(el)}}));
+ el.querySelectorAll('[data-postimg]').forEach(img=>img.addEventListener('dblclick',()=>{
+  const id=img.dataset.postimg;if(!state.likedPosts[id]){state.likedPosts[id]=true;
+   const post=POSTS.find(p=>p.id===id);img.closest('.post').outerHTML=postHtml(post);bindInsta(el)}
+  toast('좋아요 ❤️')}));
+ el.querySelectorAll('[data-comments]').forEach(b=>b.addEventListener('click',()=>openComments(b.dataset.comments)));
+ el.querySelectorAll('[data-share]').forEach(b=>b.addEventListener('click',()=>toast('형한테 공유했어요 💌')));
+ el.querySelectorAll('[data-save]').forEach(b=>b.addEventListener('click',()=>toast('저장했어요 🔖')));
+ el.querySelectorAll('[data-gridpost]').forEach(b=>b.addEventListener('click',()=>{
+  const post=POSTS.find(p=>p.id===b.dataset.gridpost);
+  openSheet('게시물','<div style="padding-top:6px">'+postHtml(post)+'</div>');
+  bindInsta($('#sheet-body'))}));
+ el.querySelectorAll('[data-followlist]').forEach(b=>b.addEventListener('click',()=>{
+  const parts=b.dataset.followlist.split(':');openFollowList(parts[0],parts[1])}));
+ const dmBtn=$('#ig-dm-btn');if(dmBtn)dmBtn.addEventListener('click',()=>openInsta('dmlist'));
+ const profBack=$('#prof-back');if(profBack)profBack.addEventListener('click',()=>openInsta('feed'));
+ const followBtn=$('#follow-btn');
+ if(followBtn)followBtn.addEventListener('click',()=>{
+  const user=igProfileUser;state.following[user]=!state.following[user];
+  if(user==='juhoon'&&!state.following[user]){
+   toast('juhoon._.03님을 팔로우 취소했어요');
+   if(!state.unfollowCallDone){state.unfollowCallDone=true;
+    setTimeout(()=>startCall({incoming:true,script:'unfollow'}),2600)}
+  }else if(state.following[user])toast(P[user].ig+'님을 팔로우했어요');
+  openInsta('profile',user)});
+ const profDm=$('#prof-dm');if(profDm)profDm.addEventListener('click',()=>{igDmUser=igProfileUser;openInsta('dmchat')});
+ const dmBack=$('#dm-back');if(dmBack)dmBack.addEventListener('click',()=>openInsta('feed'));
+ el.querySelectorAll('[data-dm]').forEach(b=>b.addEventListener('click',()=>{igDmUser=b.dataset.dm;openInsta('dmchat')}));
+ const req=$('#dm-request');if(req)req.addEventListener('click',openDmRequest);
+ const dmChatBack=$('#dmchat-back');if(dmChatBack)dmChatBack.addEventListener('click',()=>openInsta('dmlist'));
+ const dmCall=$('#dm-call');if(dmCall)dmCall.addEventListener('click',()=>{
+  if(igDmUser==='juhoon')startCall({incoming:false,script:'outgoing'});else toast('연결이 안 돼요')});
+ const dmText=$('#dm-text');
+ if(dmText){const sc=$('#dm-scroll');sc.scrollTop=sc.scrollHeight;
+  const send=()=>{const v=dmText.value.trim();if(!v)return;dmText.value='';sendDm(igDmUser,v)};
+  $('#dm-send').addEventListener('click',send);
+  dmText.addEventListener('keydown',e=>{if(e.key==='Enter')send()})}
+ bindViewImgs(el);
+}
+function openComments(postId){
+ const post=POSTS.find(p=>p.id===postId);
+ const html=post.comments.map(c=>'<div class="comment-row"><img src="'+igAv(c[0])+'" alt=""><p><b>'+esc(P[c[0]].ig)+'</b> '+esc(c[1])+'<div class="ct">좋아요 '+(3+Math.floor(Math.random()*40))+'개 · 답글 달기</div></p><button class="ig-icbtn" data-clike aria-label="댓글 좋아요">'+svgHeart(false,16)+'</button></div>').join('')
+ +'<div style="display:flex;gap:10px;padding:14px 16px 6px;align-items:center;border-top:1px solid #f0f0f0"><img src="'+P.seonghyeon.avatar+'" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover"><input id="comment-input" placeholder="댓글 달기..." style="flex:1;border:none;outline:none;font-family:inherit;font-size:14.5px"><button id="comment-post" style="border:none;background:none;color:var(--blue);font-weight:700;cursor:pointer;font-family:inherit">게시</button></div>';
+ openSheet('댓글',html);
+ $('#sheet-body').querySelectorAll('[data-clike]').forEach(b=>b.addEventListener('click',()=>{b.innerHTML=svgHeart(true,16)}));
+ $('#comment-post').addEventListener('click',()=>{
+  const v=$('#comment-input').value.trim();if(!v)return;
+  post.comments.push(['seonghyeon',v]);openComments(postId);toast('댓글을 게시했어요')});
+}
+function openFollowList(user,kind){
+ const list=(kind==='followers'?FOLLOWERS[user]:FOLLOWING[user])||[];
+ const html=list.map(id=>{
+  const isMe=id==='seonghyeon';
+  const ing=isMe?true:state.following[id];
+  return '<div class="follow-row"><img src="'+(igAv(id)||'')+'" alt="" onerror="this.style.visibility=\'hidden\'"><div class="grow"><b>'+esc(P[id].ig||id)+'</b><span>'+esc(P[id].short)+'</span></div>'
+  +(isMe?'<button class="ing" disabled>나</button>':'<button class="'+(ing?'ing':'')+'" data-followtoggle="'+id+'">'+(ing?'팔로잉':'팔로우')+'</button>')+'</div>'}).join('')
+  ||'<div style="padding:30px;text-align:center;color:#a8a8a8">목록이 비어 있어요</div>';
+ openSheet(kind==='followers'?'팔로워':'팔로잉',html);
+ $('#sheet-body').querySelectorAll('[data-followtoggle]').forEach(b=>b.addEventListener('click',()=>{
+  const id=b.dataset.followtoggle;state.following[id]=!state.following[id];
+  if(id==='juhoon'&&!state.following[id]&&!state.unfollowCallDone){state.unfollowCallDone=true;
+   closeSheet();setTimeout(()=>startCall({incoming:true,script:'unfollow'}),2000)}
+  openFollowList(user,kind)}));
+}
+function openDmRequest(){
+ openSheet('메시지 요청',
+ '<div style="padding:20px;text-align:center"><div class="noimg" style="width:76px;height:76px;border-radius:50%;margin:0 auto;font-size:34px">👤</div>'
+ +'<b style="display:block;margin-top:12px;font-size:16px">jimin._.xx</b><p style="color:#737373;font-size:13.5px;margin-top:3px">팔로워 128명 · 게시물 3개</p>'
+ +'<div class="dm-b them" style="margin:18px auto 0;text-align:left;max-width:88%">선배님 안녕하세요! 동아리 신입 지민이에요. 공연 영상 보고 팬 됐어요 ㅎㅎ 혹시 연습 시간 알려주실 수 있나요?</div>'
+ +'<div style="display:flex;gap:10px;margin-top:22px"><button id="req-decline" style="flex:1;border:none;border-radius:11px;padding:12px;font-weight:700;cursor:pointer;font-family:inherit;background:#efefef">삭제</button>'
+ +'<button id="req-accept" style="flex:1;border:none;border-radius:11px;padding:12px;font-weight:700;cursor:pointer;font-family:inherit;background:var(--blue);color:#fff">수락</button></div></div>');
+ $('#req-decline').addEventListener('click',()=>{state.dmReq='declined';closeSheet();openInsta('dmlist');toast('요청을 삭제했어요')});
+ $('#req-accept').addEventListener('click',()=>{state.dmReq='accepted';closeSheet();
+  DMS.junior={unread:0,msgs:[M('date','오늘'),M('junior','선배님 안녕하세요! 동아리 신입 지민이에요. 공연 영상 보고 팬 됐어요 ㅎㅎ 혹시 연습 시간 알려주실 수 있나요?')]};
+  toast('요청을 수락했어요. 형이 알면 질투하겠는데요? 😏');openInsta('dmlist')});
+}
+function sendDm(user,text){
+ DMS[user].msgs.push(M('me',text));
+ const box=$('#dm-msgs');
+ if(box){box.insertAdjacentHTML('beforeend','<div class="dm-b me">'+esc(text)+'</div>');
+  const sc=$('#dm-scroll');sc.scrollTop=sc.scrollHeight}
+ const replies={juhoon:['응 ㅋㅋ','그래서?','사진 더 보내줘','이따 전화해'],martin:['ㅋㅋㅋ 작업실 와'],keonho:['베프야 ㅋㅋ'],junior:['감사합니다 선배님!!']};
+ setTimeout(()=>{
+  const r=(replies[user]||['응'])[Math.floor(Math.random()*(replies[user]||['응']).length)];
+  DMS[user].msgs.push(M(user,r));
+  const box2=$('#dm-msgs');
+  if(curScreen==='insta'&&igView==='dmchat'&&igDmUser===user&&box2){
+   box2.insertAdjacentHTML('beforeend','<div class="dm-b them">'+esc(r)+'</div>');
+   const sc=$('#dm-scroll');sc.scrollTop=sc.scrollHeight}
+  else{DMS[user].unread++;banner('insta',P[user].ig,r,()=>{igDmUser=user;openInsta('dmchat')})}
+ },1300);
+}
+/* story viewer */
+let storyState=null,storyTimer=null;
+function openStory(user){
+ storyState={user:user,idx:0};
+ state.storySeen[user]=true;
+ renderStory();
+}
+function renderStory(){
+ const st=STORIES[storyState.user][storyState.idx];
+ const total=STORIES[storyState.user].length;
+ const el=$('#story-viewer');el.className='on';
+ el.innerHTML='<img class="sv-img" src="'+st.img+'" alt="스토리">'
+ +'<div class="sv-top"><div class="sv-bars">'+STORIES[storyState.user].map((_,i)=>'<i><b style="transform:scaleX('+(i<storyState.idx?1:0)+')" data-bar="'+i+'"></b></i>').join('')+'</div>'
+ +'<div class="sv-user"><img src="'+igAv(storyState.user)+'" alt=""><b>'+esc(P[storyState.user].ig)+'</b><span>'+esc(st.time)+'</span><button id="sv-close" aria-label="닫기">✕</button></div></div>'
+ +(st.text?'<div class="sv-text">'+esc(st.text)+'</div>':'')
+ +'<button class="sv-nav" style="left:0" id="sv-prev" aria-label="이전"></button><button class="sv-nav" style="right:0" id="sv-next" aria-label="다음"></button>'
+ +'<div class="sv-bottom"><input id="sv-reply" placeholder="'+esc(P[storyState.user].short)+'님에게 답장 보내기..." autocomplete="off">'
+ +'<button id="sv-like" aria-label="좋아요">'+svgHeart(!!state.storyLiked[storyState.user+':'+storyState.idx],30)+'</button>'
+ +'<button id="sv-send" aria-label="보내기">'+svgSend+'</button></div>';
+ const bar=el.querySelector('[data-bar="'+storyState.idx+'"]');
+ if(bar){bar.style.transition='transform 4.5s linear';requestAnimationFrame(()=>{bar.style.transform='scaleX(1)'})}
+ clearTimeout(storyTimer);storyTimer=setTimeout(()=>storyNav(1),4600);
+ $('#sv-close').addEventListener('click',closeStory);
+ $('#sv-prev').addEventListener('click',()=>storyNav(-1));
+ $('#sv-next').addEventListener('click',()=>storyNav(1));
+ $('#sv-like').addEventListener('click',e=>{
+  const key=storyState.user+':'+storyState.idx;
+  state.storyLiked[key]=!state.storyLiked[key];
+  e.currentTarget.innerHTML=svgHeart(state.storyLiked[key],30);
+  if(state.storyLiked[key]){const h=document.createElement('div');h.innerHTML=svgHeart(true,54);
+   h.className='heart-pop';h.style.right='52px';h.style.bottom='110px';el.appendChild(h);setTimeout(()=>h.remove(),1000)}
+  checkStoryLikes();
+ });
+ const reply=$('#sv-reply');
+ const sendReply=()=>{const v=reply.value.trim();if(!v)return;reply.value='';
+  const user=storyState.user;
+  if(!DMS[user])DMS[user]={unread:0,msgs:[]};
+  DMS[user].msgs.push(M('me','스토리에 답장: '+v));
+  toast('답장을 보냈어요 💌');
+  if(user==='juhoon')setTimeout(()=>{DMS.juhoon.msgs.push(M('juhoon','스토리 답장까지 해주네 ㅋㅋ 귀여워'));
+   DMS.juhoon.unread++;banner('insta',P.juhoon.ig,'스토리 답장까지 해주네 ㅋㅋ 귀여워',()=>{igDmUser='juhoon';openInsta('dmchat')})},1800)};
+ $('#sv-send').addEventListener('click',sendReply);
+ reply.addEventListener('keydown',e=>{if(e.key==='Enter')sendReply()});
+ reply.addEventListener('focus',()=>clearTimeout(storyTimer));
+}
+function storyNav(dir){
+ if(!storyState)return;
+ const total=STORIES[storyState.user].length;
+ const next=storyState.idx+dir;
+ if(next<0){storyState.idx=0;renderStory();return}
+ if(next>=total){closeStory();return}
+ storyState.idx=next;renderStory();
+}
+function closeStory(){clearTimeout(storyTimer);const el=$('#story-viewer');el.className='';el.innerHTML='';storyState=null;
+ if(curScreen==='insta'&&igView==='feed')openInsta('feed')}
+function checkStoryLikes(){
+ const total=STORIES.juhoon.length;
+ const liked=Object.keys(state.storyLiked).filter(k=>k.startsWith('juhoon:')&&state.storyLiked[k]).length;
+ if(liked>=total&&!state.storyDmSent){state.storyDmSent=true;
+  setTimeout(()=>{DMS.juhoon.msgs.push(M('juhoon','스토리 네 개 다 좋아요 눌렀네? ㅋㅋ'));
+   DMS.juhoon.msgs.push(M('juhoon','그렇게 좋아? 나도 너 좋아해'));
+   DMS.juhoon.unread+=2;
+   banner('insta',P.juhoon.ig,'스토리 네 개 다 좋아요 눌렀네? ㅋㅋ',()=>{closeStory();igDmUser='juhoon';openInsta('dmchat')})},900)}
+}
+</script>
+<script>
+/* ================= PHOTOS ================= */
+let photoView='albums',hiddenUnlocked=false;
+function openPhotos(view){
+ photoView=view||'albums';const el=$('#photos');let body='';
+ if(photoView==='albums'){
+  body='<div class="app-head"><h1>앨범</h1></div><div class="scroll"><div class="album-grid">'
+  +albumHtml('all',PHOTOS_ALL[0],'최근 항목',PHOTOS_ALL.length)
+  +albumHtml('fav',PHOTOS_FAV[0],'즐겨찾기',PHOTOS_FAV.length)
+  +albumHtml('juhoon',ASSETS['juhoon-12.jpg'],'형 📷',PHOTOS_JUHOON.length)
+  +albumHtml('friends',ASSETS['sh-keonho-plane.jpg'],'친구들이랑',PHOTOS_FRIENDS.length)
+  +'<button class="album" data-album="hidden"><span class="hidden-cover">🔒<span style="font-size:13px;font-weight:600">숨겨진 앨범</span></span><b>숨겨진 앨범</b><span>'+PHOTOS_HIDDEN.length+'</span></button>'
+  +'</div></div>';
+ }else{
+  const map={all:['최근 항목',PHOTOS_ALL],fav:['즐겨찾기',PHOTOS_FAV],
+   juhoon:['형 📷',PHOTOS_JUHOON],
+   friends:['친구들이랑',PHOTOS_FRIENDS],
+   hidden:['숨겨진 앨범',PHOTOS_HIDDEN]};
+  const pair=map[photoView];
+  body='<div class="app-head"><button class="hbtn blue" id="photos-back"><span class="chev">‹</span> 앨범</button><h1 style="text-align:center;font-size:17px">'+pair[0]+'</h1><span style="width:52px"></span></div>'
+  +'<div class="scroll"><div class="photo-grid">'+pair[1].map((src,i)=>'<button data-pgrid="'+i+'"><img src="'+src+'" alt=""></button>').join('')+'</div>'
+  +(photoView==='hidden'?'<div style="text-align:center;padding:20px;color:#a8a8a8;font-size:13px">형 사진만 모아둔 앨범이에요 🤫</div>':'')
+  +'</div>';
+  el.innerHTML=body;show('photos');
+  $('#photos-back').addEventListener('click',()=>openPhotos('albums'));
+  el.querySelectorAll('[data-pgrid]').forEach(b=>b.addEventListener('click',()=>openPhotoViewer(pair[1],Number(b.dataset.pgrid))));
+  return;
+ }
+ el.innerHTML=body;show('photos');
+ el.querySelectorAll('[data-album]').forEach(b=>b.addEventListener('click',()=>{
+  const a=b.dataset.album;
+  if(a==='hidden'&&!hiddenUnlocked){
+   b.querySelector('.hidden-cover').innerHTML='🙂<span style="font-size:13px;font-weight:600">Face ID 확인 중…</span>';
+   setTimeout(()=>{hiddenUnlocked=true;toast('숨겨진 앨범이 열렸어요 🤫');openPhotos('hidden')},1100);
+  }else openPhotos(a)}));
+}
+function albumHtml(id,cover,name,count){
+ return '<button class="album" data-album="'+id+'"><img src="'+cover+'" alt=""><b>'+esc(name)+'</b><span>'+count+'</span></button>';
+}
+let pvState=null;
+function openPhotoViewer(list,idx){
+ pvState={list:list,idx:idx};renderPhotoViewer();
+}
+function renderPhotoViewer(){
+ const el=$('#photo-viewer');el.className='on';
+ const src=pvState.list[pvState.idx];
+ const fav=state.favPhotos[src];
+ el.innerHTML='<div class="pv-head"><button id="pv-close">✕ 닫기</button><span style="font-size:13px;opacity:.8">'+(pvState.idx+1)+' / '+pvState.list.length+'</span><button id="pv-share">공유</button></div>'
+ +'<img class="main" src="'+src+'" alt="사진">'
+ +'<div class="pv-foot"><button id="pv-prev" aria-label="이전">‹</button><button id="pv-fav" aria-label="즐겨찾기">'+(fav?'❤️':'🤍')+'</button><button id="pv-next" aria-label="다음">›</button></div>';
+ $('#pv-close').addEventListener('click',()=>{el.className='';el.innerHTML='';pvState=null});
+ $('#pv-share').addEventListener('click',()=>toast('형한테 공유했어요 💌'));
+ $('#pv-fav').addEventListener('click',()=>{state.favPhotos[src]=!state.favPhotos[src];renderPhotoViewer()});
+ $('#pv-prev').addEventListener('click',()=>{pvState.idx=(pvState.idx-1+pvState.list.length)%pvState.list.length;renderPhotoViewer()});
+ $('#pv-next').addEventListener('click',()=>{pvState.idx=(pvState.idx+1)%pvState.list.length;renderPhotoViewer()});
+}
+/* ================= PHONE APP ================= */
+function openPhone(tab){
+ tab=tab||'recents';const el=$('#phoneapp');let body='';
+ const head='<div class="app-head"><h1>'+(tab==='recents'?'최근 통화':'연락처')+'</h1></div>';
+ if(tab==='recents'){
+  const recents=[['juhoon','어제 오후 11:24','📹 FaceTime · 42분',false],
+   ['keonho','어제 오후 8:31','휴대전화 · 6분',false],
+   ['juhoon','2일 전 오후 9:02','휴대전화 · 부재중',true],
+   ['martin','3일 전 오후 4:15','휴대전화 · 12분',false],
+   ['mom','4일 전 오전 10:03','휴대전화 · 3분',false]];
+  body=head+'<div class="scroll">'+recents.map(r=>
+   '<button class="list-row" data-callto="'+r[0]+'">'+avatarHtml(r[0],46,23)
+   +'<span class="grow"><b style="color:'+(r[3]?'var(--red)':'inherit')+'">'+esc(P[r[0]].name)+'</b><span class="sub" style="display:block">'+esc(r[2])+'</span></span>'
+   +'<span class="val">'+esc(r[1])+'</span></button>').join('')+'</div>';
+ }else{
+  body=head+'<div class="scroll">'
+  +'<div class="k-myprofile"><img src="'+P.seonghyeon.avatar+'" alt=""><div><b>엄성현</b><p>내 카드</p></div></div>'
+  +['juhoon','keonho','martin','james','mom','classmate'].map(id=>
+   '<button class="list-row" data-callto="'+id+'">'+avatarHtml(id,46,23)
+   +'<span class="grow"><b>'+esc(P[id].name)+'</b>'+(P[id].status?'<span class="sub" style="display:block">'+esc(P[id].status)+'</span>':'')+'</span>'
+   +'<span style="color:var(--green);font-size:19px">📞</span></button>').join('')+'</div>';
+ }
+ body+='<div class="k-tabs"><button class="k-tab'+(tab==='recents'?' on':'')+'" data-ptab="recents"><span class="ti">🕐</span>최근 통화</button>'
+ +'<button class="k-tab'+(tab==='contacts'?' on':'')+'" data-ptab="contacts"><span class="ti">👤</span>연락처</button>'
+ +'<button class="k-tab" data-ptab="keypad"><span class="ti">⌗</span>키패드</button></div>';
+ el.innerHTML=body;show('phoneapp');
+ el.querySelectorAll('[data-ptab]').forEach(b=>b.addEventListener('click',()=>{
+  if(b.dataset.ptab==='keypad')toast('형 번호는 즐겨찾기에 있어요 ❤️');else openPhone(b.dataset.ptab)}));
+ el.querySelectorAll('[data-callto]').forEach(b=>b.addEventListener('click',()=>{
+  const id=b.dataset.callto;
+  if(id==='juhoon')startCall({incoming:false,script:'outgoing'});
+  else toast(P[id].short+'에게 거는 중… (연결이 안 돼요)')}));
+}
+/* ================= MESSAGES ================= */
+const IMSGS=[
+ {id:'classmate',name:'과 동기 민준',time:'오후 3:12',unread:1,msgs:[
+  M('classmate','야 성현아 과제 파일 받았어?'),M('me','응 방금 받았어 고마워'),
+  M('classmate','근데 너 요즘 주훈 선배랑 진짜 친하더라'),M('classmate','둘이 사귀는 거 아니야? ㅋㅋ')]},
+ {id:'james',name:'제임스형',time:'어제',unread:0,msgs:[
+  M('james','내일 연습 지각하면 벌금이다'),M('me','네 형 일찍 갈게요')]}
+];
+function openMessages(id){
+ const el=$('#messages');
+ if(!id){
+  el.innerHTML='<div class="app-head"><h1>메시지</h1></div><div class="scroll">'
+  +IMSGS.map(c=>'<button class="k-chatrow" data-imsg="'+c.id+'">'+avatarHtml(c.id,52,26)
+   +'<span class="mid"><span class="cn">'+esc(c.name)+'</span><span class="pv" style="display:block">'+esc(c.msgs[c.msgs.length-1].text)+'</span></span>'
+   +'<span class="right"><span class="tm">'+esc(c.time)+'</span>'+(c.unread?'<br><span class="unread">'+c.unread+'</span>':'')+'</span></button>').join('')
+  +'</div>';
+  show('messages');
+  el.querySelectorAll('[data-imsg]').forEach(b=>b.addEventListener('click',()=>openMessages(b.dataset.imsg)));
+  return;
+ }
+ const conv=IMSGS.find(c=>c.id===id);conv.unread=0;
+ el.innerHTML='<div class="app-head" style="background:#f6f6f6"><button class="hbtn blue" id="imsg-back"><span class="chev">‹</span></button>'
+ +'<h1 style="text-align:center;font-size:16px">'+esc(conv.name)+'</h1><span style="width:34px"></span></div>'
+ +'<div class="scroll" id="imsg-scroll"><div class="dm-msgs" id="imsg-msgs">'
+ +conv.msgs.map(m=>'<div class="imsg-b '+(m.from==='me'?'me':'them')+'">'+esc(m.text)+'</div>').join('')
+ +'</div></div>'
+ +'<div class="chat-input"><input id="imsg-text" placeholder="iMessage" autocomplete="off"><button class="send" id="imsg-send" style="background:#0b84ff;color:#fff" aria-label="보내기">↑</button></div>';
+ show('messages');
+ const sc=$('#imsg-scroll');sc.scrollTop=sc.scrollHeight;
+ $('#imsg-back').addEventListener('click',()=>openMessages());
+ const input=$('#imsg-text');
+ const send=()=>{const v=input.value.trim();if(!v)return;input.value='';
+  conv.msgs.push(M('me',v));
+  $('#imsg-msgs').insertAdjacentHTML('beforeend','<div class="imsg-b me">'+esc(v)+'</div>');
+  sc.scrollTop=sc.scrollHeight;
+  setTimeout(()=>{const r=id==='classmate'?'ㅋㅋㅋ 알겠다 비밀 지킬게':'그래 알겠다';
+   conv.msgs.push(M(id,r));
+   const box=$('#imsg-msgs');if(box){box.insertAdjacentHTML('beforeend','<div class="imsg-b them">'+esc(r)+'</div>');sc.scrollTop=sc.scrollHeight}},1200)};
+ $('#imsg-send').addEventListener('click',send);
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')send()});
+}
+/* ================= MEMO ================= */
+function openMemo(idx){
+ const el=$('#memo');
+ if(idx===undefined){
+  el.innerHTML='<div class="app-head"><h1>메모</h1><button class="hbtn" data-toast="새 메모는 형 생각날 때 써요">✎</button></div><div class="scroll">'
+  +MEMOS.map((m,i)=>'<button class="memo-item" data-memo="'+i+'"><b>'+esc(m.title)+'</b><p>'+esc(m.date)+' · '+esc(m.body.split('\n')[0])+'</p></button>').join('')
+  +'</div>';
+  show('memo');
+  el.querySelectorAll('[data-memo]').forEach(b=>b.addEventListener('click',()=>openMemo(Number(b.dataset.memo))));
+  el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
+  return;
+ }
+ const m=MEMOS[idx];
+ el.innerHTML='<div class="app-head"><button class="hbtn" style="color:#e6a817" id="memo-back"><span class="chev">‹</span> 메모</button><span style="flex:1"></span><button class="hbtn" data-toast="공유는 형한테만 해요">↗</button></div>'
+ +'<div class="scroll"><div style="padding:6px 22px 0;font-size:22px;font-weight:800">'+esc(m.title)+'</div>'
+ +'<div style="padding:4px 22px;color:#aaa;font-size:12.5px">'+esc(m.date)+'</div>'
+ +'<div class="memo-body">'+esc(m.body)+'</div></div>';
+ show('memo');
+ $('#memo-back').addEventListener('click',()=>openMemo());
+ el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
+}
+/* ================= CALENDAR ================= */
+function calEventsFor(day){
+ const today=new Date().getDate();
+ const map={};
+ map[today]=[{title:'형이랑 한강 🌙',desc:'오후 7시 · 돗자리랑 치킨 챙기기',color:'#ff6b9d'}];
+ map[today+1]=[{title:'동아리 연습',desc:'오후 2시 · 동아리방',color:'#ff9500'}];
+ map[today+3]=[{title:'건호랑 과제',desc:'도서관 · 베프랑 카페도',color:'#34c759'}];
+ map[today+5]=[{title:'마틴이형 작업실',desc:'후렴 멜로디 회의',color:'#af52de'}];
+ map[3]=[{title:'형 생일 🎂',desc:'1월 3일 · 선물 준비하기',color:'#ff3b30'}];
+ map[13]=[{title:'내 생일',desc:'형이 뭐 해줄까',color:'#007aff'}];
+ return map[day]||[];
+}
+function todayEvents(){return calEventsFor(new Date().getDate())}
+let calSel=null;
+function openCalendar(){
+ const el=$('#calendar');const now=new Date();
+ const y=now.getFullYear(),mo=now.getMonth();
+ const first=new Date(y,mo,1);const startDay=first.getDay();
+ const daysInMonth=new Date(y,mo+1,0).getDate();
+ const daysPrev=new Date(y,mo,0).getDate();
+ if(calSel===null)calSel=now.getDate();
+ let cells='';
+ ['일','월','화','수','목','금','토'].forEach((d,i)=>{cells+='<div class="dow'+(i===0?' sun':i===6?' sat':'')+'">'+d+'</div>'});
+ for(let i=startDay-1;i>=0;i--)cells+='<button class="cal-day dim" disabled><span>'+(daysPrev-i)+'</span></button>';
+ for(let d=1;d<=daysInMonth;d++){
+  const evs=calEventsFor(d);
+  cells+='<button class="cal-day'+(d===now.getDate()?' today':'')+(d===calSel?' sel':'')+'" data-calday="'+d+'"><span>'+d+'</span>'
+  +(evs.length?'<i class="ev-dot" style="background:'+evs[0].color+'"></i>':'<i class="ev-dot" style="visibility:hidden"></i>')+'</button>';
+ }
+ const evs=calEventsFor(calSel);
+ el.innerHTML='<div class="app-head"><h1>캘린더</h1><button class="hbtn blue" data-toast="일정은 형이랑만 잡아요">＋</button></div>'
+ +'<div class="scroll"><div class="cal-head"><span class="cm">'+y+'년 '+(mo+1)+'월</span></div>'
+ +'<div class="cal-grid">'+cells+'</div>'
+ +'<div class="cal-events"><b style="font-size:16px">'+(mo+1)+'월 '+calSel+'일</b>'
+ +(evs.length?evs.map(e=>'<div class="cal-ev"><span class="bar" style="background:'+e.color+'"></span><div><b>'+esc(e.title)+'</b><p>'+esc(e.desc)+'</p></div></div>').join('')
+   :'<p style="color:#aaa;padding:16px 0;font-size:14px">일정이 없어요. 형한테 연락해 볼까요?</p>')
+ +'</div></div>';
+ show('calendar');
+ el.querySelectorAll('[data-calday]').forEach(b=>b.addEventListener('click',()=>{calSel=Number(b.dataset.calday);openCalendar()}));
+ el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
+}
+/* ================= SAFARI ================= */
+function openSafari(query){
+ const el=$('#safari');
+ if(query){
+  el.innerHTML='<div class="app-head" style="padding-top:54px"><button class="hbtn blue" id="safari-back"><span class="chev">‹</span></button>'
+  +'<div class="search-box" style="flex:1;margin:0">🔒<input value="'+esc(query)+'" readonly></div></div>'
+  +'<div class="scroll" style="padding:10px 20px 40px">'
+  +'<p style="color:#999;font-size:12.5px;margin-bottom:16px">검색 결과 약 12,400개</p>'
+  +[['블로그','솔직 후기: '+query,'직접 해보고 쓰는 후기입니다. 생각보다 훨씬 좋았어요. 사진도 첨부했으니 참고하세요.'],
+    ['카페 글',query+' 해보신 분 계신가요?','댓글 48개 · 다들 추천하네요. 특히 두 번째 방법이 제일 좋대요.'],
+    ['뉴스',query+', 요즘 MZ 사이에서 화제','전문가들은 "진심이 제일 중요하다"고 조언합니다.']]
+   .map(r=>'<div style="margin-bottom:24px"><p style="color:#188038;font-size:12.5px">'+r[0]+'</p><p style="color:#1a0dab;font-size:17px;margin:3px 0;cursor:pointer" data-toast="페이지는 여기까지예요">'+esc(r[1])+'</p><p style="color:#4d5156;font-size:13.5px;line-height:1.55">'+esc(r[2])+'</p></div>').join('')
+  +'</div>';
+  show('safari');
+  $('#safari-back').addEventListener('click',()=>openSafari());
+  el.querySelectorAll('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.toast)));
+  return;
+ }
+ el.innerHTML='<div class="app-head" style="padding-top:54px"><h1>Safari</h1></div><div class="scroll">'
+ +'<div class="search-box">🔍<input id="safari-q" placeholder="검색 또는 웹사이트 이름 입력"></div>'
+ +'<div style="padding:4px 20px 10px;font-weight:800;font-size:17px">즐겨찾기</div>'
+ +'<div class="safari-favs">'
+ +[['🎵','음악'],['📺','영상'],['🗺️','지도'],['🛍️','쇼핑'],['📚','도서관'],['🍜','맛집'],['🎤','동아리'],['💚','비밀']].map(f=>
+   '<button class="safari-fav" data-fav="'+f[1]+'"><span class="fic">'+f[0]+'</span>'+f[1]+'</button>').join('')
+ +'</div>'
+ +'<div style="padding:22px 20px 8px;font-weight:800;font-size:17px">최근 검색</div>'
+ +SAFARI_HIST.map(h=>'<button class="hist-row" data-hist="'+esc(h.q)+'"><span style="color:#aaa">🕐</span><span class="grow"><b>'+esc(h.q)+'</b><p>'+esc(h.site)+'</p></span></button>').join('')
+ +'<div style="height:36px"></div></div>';
+ show('safari');
+ const q=$('#safari-q');
+ q.addEventListener('keydown',e=>{if(e.key==='Enter'&&q.value.trim())openSafari(q.value.trim())});
+ el.querySelectorAll('[data-hist]').forEach(b=>b.addEventListener('click',()=>openSafari(b.dataset.hist)));
+ el.querySelectorAll('[data-fav]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.fav+' 즐겨찾기예요')));
+}
+/* ================= SPOTIFY ================= */
+let spCurrent=-1,spPlaying=false,spProgress=0,spInt=null;
+function openSpotify(){
+ const el=$('#spotify');el.classList.add('spotify');
+ el.innerHTML='<div class="sp-head"><h1>좋은 저녁이에요</h1></div><div class="scroll">'
+ +'<div class="sp-pl"><img src="'+ASSETS['seonghyeon-santa.jpg']+'" alt=""><div><h2>형이랑 듣는<br>플레이리스트 💚</h2><p>엄성현 · 곡 '+TRACKS.length+'개<br>형이 추천해 준 곡 모음</p></div></div>'
+ +'<div class="sp-play"><span style="color:#1db954;font-size:22px">♥</span><span style="color:#b3b3b3;font-size:20px">⬇</span>'
+ +'<button class="big" id="sp-big" aria-label="재생">'+(spPlaying?'❚❚':'▶')+'</button></div>'
+ +TRACKS.map((t,i)=>'<button class="track'+(i===spCurrent?' playing':'')+'" data-track="'+i+'"><img src="'+t.img+'" alt=""><span class="grow"><b>'+esc(t.title)+'</b><span>'+esc(t.artist)+'</span></span><span class="eq"><i></i><i></i><i></i></span></button>').join('')
+ +'<div style="height:24px"></div></div>'
+ +'<div id="sp-bar" class="'+(spCurrent>=0?'on':'')+'"></div>';
+ show('spotify');
+ renderSpBar();
+ $('#sp-big').addEventListener('click',()=>{if(spCurrent<0)playTrack(4);else toggleSp()});
+ el.querySelectorAll('[data-track]').forEach(b=>b.addEventListener('click',()=>playTrack(Number(b.dataset.track))));
+}
+function playTrack(i){
+ spCurrent=i;spPlaying=true;spProgress=0;
+ clearInterval(spInt);
+ spInt=setInterval(()=>{if(!spPlaying)return;spProgress+=0.7;
+  if(spProgress>=100){playTrack((spCurrent+1)%TRACKS.length);return}
+  const bar=$('#sp-prog');if(bar)bar.style.width=spProgress+'%'},300);
+ if(curScreen==='spotify')openSpotify();
+}
+function toggleSp(){spPlaying=!spPlaying;if(curScreen==='spotify')openSpotify()}
+function renderSpBar(){
+ const bar=$('#sp-bar');if(!bar||spCurrent<0)return;
+ const t=TRACKS[spCurrent];
+ bar.innerHTML='<img src="'+t.img+'" alt=""><div class="grow"><b>'+esc(t.title)+'</b><span>'+esc(t.artist)+'</span>'
+ +'<div class="sp-progress"><i id="sp-prog" style="width:'+spProgress+'%"></i></div></div>'
+ +'<button id="sp-toggle" aria-label="재생/일시정지">'+(spPlaying?'❚❚':'▶')+'</button>';
+ $('#sp-toggle').addEventListener('click',toggleSp);
+}
+/* ================= CLOCK ================= */
+const ALARMS=[{time:'오전 7:30',label:'수업 있는 날',on:true},{time:'오전 8:00',label:'형이랑 아침 통화',on:true},
+ {time:'오후 1:50',label:'연습 10분 전',on:true},{time:'오후 11:00',label:'형한테 잘 자라고 하기',on:false}];
+function openClock(){
+ const el=$('#clockapp');
+ el.innerHTML='<div class="app-head"><h1>알람</h1><button class="hbtn" data-toast="알람은 형 시간에 맞춰요">＋</button></div><div class="scroll">'
+ +ALARMS.map((a,i)=>'<div class="alarm-row'+(a.on?'':' off')+'"><div class="grow"><span class="alarm-time">'+esc(a.time)+'</span><p>'+esc(a.label)+'</p></div>'
+  +'<button class="switch'+(a.on?' on':'')+'" data-alarm="'+i+'" aria-label="알람 켜기/끄기"></button></div>').join('')
+ +'<div style="padding:26px 20px;color:#aaa;font-size:13.5px;line-height:1.7">취침 시간 알림이 켜져 있어요.<br>형이랑 통화하다 늦게 자는 날이 많아요.</div></div>';
+ show('clockapp');
+ el.querySelectorAll('[data-alarm]').forEach(b=>b.addEventListener('click',()=>{
+  const i=Number(b.dataset.alarm);ALARMS[i].on=!ALARMS[i].on;openClock()}));
+ el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
+}
+/* ================= ETA ================= */
+function openEta(idx){
+ const el=$('#eta');
+ if(idx===undefined){
+  el.innerHTML='<div class="app-head"><h1 style="color:#c62917">에브리타임</h1><button class="hbtn" data-toast="글쓰기는 부끄러워요">✎</button></div><div class="scroll">'
+  +ETA_POSTS.map((p,i)=>'<button class="eta-post" data-eta="'+i+'"><span class="board">'+esc(p.board)+'</span><h3>'+esc(p.title)+'</h3><p>'+esc(p.body)+'</p>'
+   +'<span class="eta-meta"><span>'+esc(p.time)+'</span><span class="like">♥ '+p.likes+'</span><span>💬 '+p.comments+'</span></span></button>').join('')
+  +'</div>';
+  show('eta');
+  el.querySelectorAll('[data-eta]').forEach(b=>b.addEventListener('click',()=>openEta(Number(b.dataset.eta))));
+  el.querySelector('[data-toast]').addEventListener('click',e=>toast(e.currentTarget.dataset.toast));
+  return;
+ }
+ const p=ETA_POSTS[idx];
+ el.innerHTML='<div class="app-head"><button class="hbtn" id="eta-back"><span class="chev">‹</span></button><h1 style="font-size:16px;color:#c62917">'+esc(p.board)+'</h1></div>'
+ +'<div class="scroll"><div style="padding:18px 20px;border-bottom:8px solid #f5f5f7"><h2 style="font-size:19px;line-height:1.4">'+esc(p.title)+'</h2>'
+ +'<p style="color:#aaa;font-size:12.5px;margin:8px 0 14px">익명 · '+esc(p.time)+'</p>'
+ +'<p style="font-size:15.5px;line-height:1.65">'+esc(p.body)+'</p>'
+ +'<p class="eta-meta"><span class="like">♥ 공감 '+p.likes+'</span><span>💬 댓글 '+p.comments+'</span></p></div>'
+ +p.replies.map(r=>'<div style="padding:14px 20px;border-bottom:1px solid #f4f4f4"><b style="font-size:13.5px">익명</b><p style="font-size:14.5px;line-height:1.55;margin-top:3px">'+esc(r)+'</p></div>').join('')
+ +'<div style="height:30px"></div></div>';
+ show('eta');
+ $('#eta-back').addEventListener('click',()=>openEta());
+}
+/* ================= GUESTBOOK ================= */
+function openGuestbook(){
+ const el=$('#guestbook');
+ el.innerHTML='<div class="app-head"><h1>방명록 💌</h1></div><div class="scroll">'
+ +'<p style="padding:4px 20px 16px;color:#888;font-size:13.5px;line-height:1.6">성현이 핸드폰을 엿본 소감을 남겨 주세요.<br>숨겨진 앨범이랑 전화 연출도 찾아보세요!</p>'
+ +state.guestbook.map(g=>'<div class="gb-entry"><b>'+esc(g.name)+'</b> <span>'+esc(g.time)+'</span><p>'+esc(g.text)+'</p></div>').join('')
+ +'<div class="gb-form"><input id="gb-name" placeholder="닉네임" maxlength="20"><textarea id="gb-text" placeholder="소감을 남겨 주세요" rows="3" maxlength="200"></textarea>'
+ +'<button id="gb-submit">남기기</button></div>'
+ +'<p style="text-align:center;color:#ccc;font-size:11.5px;padding:6px 20px 40px">비공식 팬메이드 페이지입니다</p></div>';
+ show('guestbook');
+ $('#gb-submit').addEventListener('click',()=>{
+  const name=$('#gb-name').value.trim()||'익명';
+  const text=$('#gb-text').value.trim();
+  if(!text){toast('내용을 입력해 주세요');return}
+  state.guestbook.unshift({name:name,text:text,time:'방금'});
+  openGuestbook();toast('방명록에 남겼어요 💌')});
+}
+/* ================= SETTINGS ================= */
+const WALLPAPERS=[ASSETS['seonghyeon-santa.jpg'],ASSETS['sh-cool.jpg'],ASSETS['seonghyeon-2.jpg'],ASSETS['juhoon-4.jpg'],ASSETS['juhoon-newclothes-1.jpg'],ASSETS['sh-night.jpg'],ASSETS['group-14.jpg']];
+function openSettings(){
+ const el=$('#settings');
+ el.innerHTML='<div class="app-head"><h1>설정</h1></div><div class="scroll">'
+ +'<div class="k-myprofile"><img src="'+P.seonghyeon.avatar+'" alt=""><div><b>엄성현</b><p>Apple 계정 · iCloud</p></div></div>'
+ +[['✈️','에어플레인 모드',''],['📶','Wi-Fi','집'],['🔵','Bluetooth','켬'],['🔔','알림',''],['🌙','집중 모드','형 연락만 허용'],['🔒','Face ID 및 암호','0103…은 비밀']].map(r=>
+   '<button class="list-row" data-toast="'+r[1]+' 설정이에요"><span style="font-size:20px">'+r[0]+'</span><span class="grow">'+r[1]+'</span><span class="val">'+r[2]+'</span></button>').join('')
+ +'<div style="padding:22px 20px 4px;font-weight:800;font-size:16px">홈 화면 배경</div>'
+ +'<div class="wall-pick">'+WALLPAPERS.map(w=>'<button data-wall="'+w+'" class="'+(state.wallpaper===w?'sel':'')+'"><img src="'+w+'" alt="배경화면"></button>').join('')+'</div>'
+ +'<div style="height:36px"></div></div>';
+ show('settings');
+ el.querySelectorAll('[data-toast]').forEach(b=>b.addEventListener('click',()=>toast(b.dataset.toast)));
+ el.querySelectorAll('[data-wall]').forEach(b=>b.addEventListener('click',()=>{
+  state.wallpaper=b.dataset.wall;openSettings();toast('배경화면을 바꿨어요')}));
+}
+/* ================= INIT ================= */
+tickClock();renderLockNotis();buildPad();renderHome();show('lock');
+document.addEventListener('keydown',e=>{
+ if(curScreen!=='lock')return;
+ if(/^[0-9]$/.test(e.key)){if(!$('#passcode').classList.contains('on'))openPasscode();
+  const btn=document.querySelector('[data-pad="'+e.key+'"]');if(btn)btn.click()}
+ if(e.key==='Backspace'){const btn=document.querySelector('[data-pad="del"]');if(btn)btn.click()}
+});
+</script>
+</body>
+</html>
