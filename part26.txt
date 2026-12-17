@@ -580,7 +580,7 @@ const CALL_SCRIPTS={
   ['juhoon','내 옆자리는 너야. 알지?'],['me','응 형!'],
   ['juhoon','그래. 주말에 한강 가자. 사랑해 💚']]}
 };
-let callState=null,callTimerInt=null,ftCallCount=0;
+let callState=null,callTimerInt=null,callEndTimer=null,ftCallCount=0;
 function startCall(opts){
  const script=CALL_SCRIPTS[opts.script];
  callState={script:opts.script,lineIdx:-1,connected:false,seconds:0,ft:false,incoming:opts.incoming,finished:false};
@@ -601,7 +601,8 @@ function startCall(opts){
    setTimeout(()=>{pushKakao('juhoon','왜 안 받아? 무슨 일 있어?');
     if(!(curScreen==='chatroom'&&curChat==='juhoon'))banner('kakao','주훈이형❤️','왜 안 받아? 무슨 일 있어?',()=>{openKakao('chats');openChat('juhoon')})},900)});
  }else{
-  setTimeout(()=>{if(callState&&!callState.connected)connectCall()},1600);
+  const cs=callState;
+  setTimeout(()=>{if(callState===cs&&!cs.connected)connectCall()},1600);
  }
 }
 function callGridHtml(){
@@ -623,7 +624,8 @@ function connectCall(){
  callTimerInt=setInterval(()=>{if(!callState)return;callState.seconds++;
   const m=String(Math.floor(callState.seconds/60)).padStart(2,'0'),s=String(callState.seconds%60).padStart(2,'0');
   const sub=$('#call-sub');if(sub)sub.textContent=m+':'+s},1000);
- setTimeout(nextCallLine,700);
+ const cs=callState;
+ setTimeout(()=>{if(callState===cs)nextCallLine()},700);
 }
 function nextCallLine(){
  if(!callState||!callState.connected)return;
@@ -632,7 +634,8 @@ function nextCallLine(){
  const line=$('#call-line');if(!line)return;
  if(callState.lineIdx>=lines.length){callState.finished=true;
   line.innerHTML='<span class="who">통화 종료</span>형이 먼저 끊었어요 💚';
-  setTimeout(()=>endCall(true),1500);return}
+  const cs=callState;
+  callEndTimer=setTimeout(()=>{if(callState===cs)endCall(true)},1500);return}
  const l=lines[callState.lineIdx];
  line.innerHTML='<span class="who">'+(l[0]==='me'?'성현 (나)':'주훈이형')+'</span>'+esc(l[1]);
  if(callState.lineIdx===lines.length-1){callState.finished=true;if(callState.script==='secret')heartsRain()}
@@ -660,11 +663,12 @@ function toggleFaceTime(btn){
  }else if(vid){vid.pause()}
 }
 function endCallUI(){
- clearInterval(callTimerInt);
+ clearInterval(callTimerInt);clearTimeout(callEndTimer);callEndTimer=null;
  const ov=$('#call-overlay');ov.className='';ov.innerHTML='';callState=null;
 }
 function endCall(natural){
- const finished=callState&&(callState.finished||natural);
+ if(!callState)return; /* already ended (e.g. 종료 tapped during the 형이 먼저 끊었어요 grace) — never re-fire */
+ const finished=callState.finished||natural;
  endCallUI();
  if(!finished){
   setTimeout(()=>{pushKakao('juhoon','왜 끊었어? ㅠㅠ');
