@@ -494,7 +494,7 @@ function sendKakao(chatId,text){
  appendMsg(chatId,M('me',text,nowTime()));
  const t=text.replace(/\s/g,'');
  if(chatId==='juhoon'){
-  if(/헤어지|헤어져|그만만나|끝내자/.test(t)){
+  if(/헤어지|헤어져|해어지|해어져|그만만나|끝내자/.test(t)){
    typingThen(chatId,900,()=>{appendMsg(chatId,M('juhoon','뭐?',nowTime()));
     setTimeout(()=>startCall({incoming:true,script:'breakup'}),1400)});return}
   if(/사랑해|사랑합니다|좋아해요|좋아해/.test(t)){
@@ -1182,6 +1182,18 @@ function sendDm(user,text){
  const box=$('#dm-msgs');
  if(box){box.insertAdjacentHTML('beforeend','<div class="dm-b me">'+mentionHtml(text)+'</div>');
   const sc=$('#dm-scroll');sc.scrollTop=sc.scrollHeight}
+ if(user==='juhoon'&&/헤어지|헤어져|해어지|해어져|그만만나|끝내자/.test(text.replace(/\s/g,''))){
+  setTimeout(()=>{
+   DMS.juhoon.msgs.push(M('juhoon','뭐?'));
+   const box2=$('#dm-msgs');
+   if(curScreen==='insta'&&igView==='dmchat'&&igDmUser==='juhoon'&&box2){
+    box2.insertAdjacentHTML('beforeend','<div class="dm-b them">뭐?</div>');
+    const sc=$('#dm-scroll');sc.scrollTop=sc.scrollHeight}
+   else{DMS.juhoon.unread++;banner('insta',P.juhoon.ig,'뭐?',()=>{igDmUser='juhoon';openInsta('dmchat')})}
+   setTimeout(()=>startCall({incoming:true,script:'breakup'}),1400);
+  },900);
+  return;
+ }
  const replies={juhoon:['응 ㅋㅋ','그래서?','사진 더 보내줘','이따 전화해'],martin:['ㅋㅋㅋ 작업실 와'],keonho:['베프야 ㅋㅋ'],junior:['감사합니다 선배님!!']};
  setTimeout(()=>{
   const r=(replies[user]||['응'])[Math.floor(Math.random()*(replies[user]||['응']).length)];
@@ -1485,7 +1497,7 @@ function openMemo(idx){
   }else{
    inner='<div class="scroll"><div style="padding:6px 22px 0;font-size:22px;font-weight:800">형이랑 약속 🤙</div>'
    +'<div style="padding:4px 22px;color:#aaa;font-size:12.5px">잊지 않기</div>'
-   +'<div class="memo-body">형이랑 반말하기로 했다.\n존댓말 쓰면 형이 삐진다.\n\n마틴이형이랑 놀면 형이 질투한다.\n(스토리 좋아요, DM, 카톡 전부 눈치챔)\n후배 DM 요청을 수락해도 바로 눈치챈다.\n\n형 삐짐 정도: '+'●'.repeat(state.jealousy)+'○'.repeat(5-state.jealousy)+'\n\n삐졌을 땐 사랑해라고 하면 풀린다.</div></div>';
+   +'<div class="memo-body">형이랑 반말하기로 했다.\n존댓말 쓰면 형이 삐진다.\n\n마틴이형이랑 놀면 형이 질투한다.\n(스토리 좋아요, DM, 카톡 전부 눈치챔)\n후배 DM 요청을 수락해도 바로 눈치챈다.\n\n형 삐짐 정도: '+'●'.repeat(state.jealousy)+'○'.repeat(5-state.jealousy)+'\n\n삐졌을 땐 사랑해라고 하면 풀린다.\n\n헤어지자고 하면 형이 바로 전화한다…\n무서워서 못 해봄</div></div>';
   }
   el.innerHTML='<div class="app-head"><button class="hbtn" style="color:#e6a817" id="memo-back"><span class="chev">‹</span> 메모</button><span style="flex:1"></span><button class="hbtn" data-toast="공유는 형한테만 해요">↗</button></div>'+inner;
   show('memo');
